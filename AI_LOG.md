@@ -1,8 +1,8 @@
 # AI_LOG – Nhật ký sử dụng AI
 
-Nguyễn Trọng Nhân – MSSV 2452882. Cập nhật: 30/10/2026.
+Nguyễn Trọng Nhân – MSSV 2452882. Cập nhật: 22/11/2026.
 
-AI sử dụng: Codex; Claude hỗ trợ review W1E2. Các prompt dưới đây được tóm tắt từ yêu cầu và nhật ký đã lưu, không phải trích nguyên văn. AI hỗ trợ giải thích, đề xuất code, rà lỗi và trình bày tài liệu; em chịu trách nhiệm đọc lại, kiểm tra và giải thích bài nộp.
+AI sử dụng: Codex, Gemini, Claude. Các prompt dưới đây được tóm tắt từ yêu cầu và nhật ký làm việc thực tế, không trích nguyên văn. AI hỗ trợ phân tích kiến trúc, gợi ý mã nguồn/công cụ đo, rà lỗi và rà soát trình bày báo cáo; em trực tiếp lắp mạch, nạp firmware, vận hành đo phần cứng (UART/Logic Analyzer/GDB), kiểm chứng lại số liệu và chịu trách nhiệm giải thích toàn bộ bài nộp.
 
 ## W1E1 – Clock, GPIO và FreeRTOS
 
@@ -38,9 +38,33 @@ Prompt tóm tắt: cung cấp blocking_app.c, priority_ceiling.c, FreeRTOSConfig
 
 Prompt tóm tắt: tiếp tục từ buggy.log.txt, kiểm tra có cần logic analyzer không, sau đó rà prediction, điền report và kiểm tra build/API cho cả buggy/fixed. Em nạp và thu hai log UART đầy đủ; AI đối chiếu source, đếm lại 1000 marker gửi và 500 marker nhận mỗi lượt. Buggy nhận 500 sự kiện, fixed nhận count 2 trong cả 500 lần nên tổng 1000; TRACE_DROPPED bằng 0. AI tách EV/Gantt, tạo CSV và biểu đồ từ log gốc, ghi rõ Gantt chỉ bao phủ khoảng 0.29 s còn EV bao phủ toàn lượt khoảng 5 s. Báo cáo giữ cycle đo được 297/571 và 303/581: notification không nhanh hơn trong benchmark tự notify/wait này. RAM 460/380 byte là chi phí đối tượng; hai image vẫn giữ semaphore benchmark và cùng dùng 6800 byte RAM. Giữ các con số prediction định lượng đã có, ghi rõ chưa có commit prediction định lượng riêng trước đo; không chỉnh lịch sử hoặc số dự đoán để khớp kết quả. Build/API sau rà hồ sơ tách khỏi bằng chứng chạy board.
 
+## W3E1 – USART1 DMA + IDLE và Stream Buffer
+
+Prompt tóm tắt: hiện thực cơ chế nhận khung UART tốc độ cao bằng DMA1 vòng + IDLE, Stream Buffer tĩnh, đo tải CPU qua TIM2 100 kHz và rà kết quả stress 10 phút. AI hỗ trợ cấu trúc driver `uart_dma_rx.c`, wrapper `tools/uart_stress_w3e1.py` và đối chiếu thống kê. Em đấu nối USB-to-TTL, build/nạp firmware và chạy stress thực tế 600 s ở 460.800 bps (`40.200` khung OK, `0` lỗi CRC, `0` byte rơi, tải CPU parser `0,78%`).
+
+## W3E2 – Tickless Idle và STOP Mode qua RTC
+
+Prompt tóm tắt: tích hợp `configUSE_TICKLESS_IDLE = 2` trên Blue Pill dùng LSI, tính bù tick và giảm trôi thời gian trong 10 phút. AI hỗ trợ hàm `tickless_rtc.c`, quy đổi DWT/LSI và kiểm tra log `w3e2_drift.py`. Em nạp firmware, thao tác giữ RESET khi board vào STOP mode và đo hai lượt thử nghiệm (lượt hiệu chuẩn LSI định kỳ đạt chênh lệch `−144,8 ms` / `−241 ppm` sau 600 s, `rtc_faults = 0`; dòng tiêu thụ chưa đo do chưa có đồng hồ nối tiếp).
+
+## W3E3 – HardFault Handler và .noinit Post-mortem
+
+Prompt tóm tắt: viết `HardFault_Handler` naked tách MSP/PSP, bộ canh NULL qua DWT + DebugMonitor và lưu bản ghi `.noinit` có checksum FNV-1a qua reset mềm. AI hỗ trợ khung `fault_postmortem.c`, script bắt log `w3e3_capture.py` và rà `addr2line`. Em tự xử lý tắt `C_DEBUGEN` khi nạp qua OpenOCD, chạy đủ 4 kịch bản fault (`NULL_DEREF_WRITE`, `NULL_DEREF_READ`, `INVALID_PC_JUMP`, `UNALIGNED_WORD_ACCESS`) với `canary MATCH` và đối chiếu dòng lỗi.
+
+## W3E4 – Chẩn đoán Deadlock Black-box qua GDB
+
+Prompt tóm tắt: đọc RAM và thanh ghi của `w3e4.elf` bằng OpenOCD + GDB không xâm lấn để xác định nguyên nhân treo. AI hỗ trợ giải thích cấu trúc `TCB_t`/`Queue_t` từ DWARF, viết script `debug_w3e4.gdb` chỉ đọc và kiểm tra log 14 lệnh GDB. Em nối ST-Link, nạp và halt tại hai mốc `xTickCount = 2033` và `4049`, xác định deadlock chéo giữa `task_a` và `task_b` trên `s_mutex1`/`s_mutex2`.
+
 ## W4E1 – Thiết kế hệ thống mixed-criticality (trên giấy)
 
 Prompt tóm tắt: thảo luận bản chất kiến trúc W4.1, kiểm tra tham số theo MSSV 2452882, chạy RTA bằng tay (LO-mode, HI-mode, AMC-rtb và thời gian chờ bus I2C1), quy hoạch ngân sách RAM tĩnh 100%, lập ma trận 4 kịch bản fault, đồng bộ `include/mixed_criticality_design.h` và xuất 2 sơ đồ kiến trúc dạng PDF vector cùng bản `.docx` review. AI hỗ trợ rà soát tính nhất quán số liệu với W1–W3, đề xuất nâng I2C1 lên 400 kHz cho burst 14 byte, giảm vòng DMA RX về 128 B, bổ sung mask `DMA1_Ch5` khi `UART_FLOOD`, và viết script kiểm tra `tools/check_w4e1.py`. Em trực tiếp đối chiếu từng ràng buộc, duyệt đề xuất chỉnh sửa, kiểm tra sơ đồ và chịu trách nhiệm bảo vệ toàn bộ phép tính RTA/trade-off trước khi sang W4.2.
+
+## W4E2 – Hiện thực Hệ thống Mixed-Criticality tĩnh 100%
+
+Prompt tóm tắt: hiện thực 5 vai trò task theo RTA W4.1, dùng `TIM3` lệch pha `SysTick`, kênh SPSC lock-free `imu -> control`, UART DMA RX/TX, Adaptive Sleep Gating và kiểm chứng 0 heap. AI hỗ trợ khung code các module thanh ghi, `tools/w4e2_monitor.py` và rà bảng đối chiếu stack/CPU. Em thiết lập phần cứng (MPU6050 400 kHz, điều chỉnh baud `921600` cho CP2102 cũ, kẹp Logic Analyzer `24 MHz`/`1 MHz`), thu hai phiên UART `3.095` và `3.059` khung (`0` CRC error, `WCRT = 46,97 µs`, `jitter = 29,61 µs`, CPU `7–8%`, `+52` lần `STOP`) và đối chiếu waveform trước khi trả cấu hình build về `1 Mbps`.
+
+## W4E3 – Kiểm chứng WCRT 10 phút, Watchdog và Fault Injection
+
+Prompt tóm tắt: chốt `PREDICTION.md` trước khi code, đo WCRT 5 task bằng DWT, hiện thực `vTaskGetRunTimeStats` tĩnh, thiết lập `IWDG <= 296 ms` + `.noinit` 2 slot và chạy 4 kịch bản fault (`SENSOR_UNPLUG`, `UART_FLOOD`, `CPU_OVERLOAD`, `TASK_HANG`). AI hỗ trợ khung `fault_injection.c`/`verification.c`, hậu kiểm sửa lỗi gọi `xEventGroupSetBits` trong critical section và phân tích file `.csv`/`.sr`. Em kiểm tra bản dự đoán, nối mạch + PulseView (`4–24 MHz`), thu phiên ổn định `620,96 s` (`62.061` khung, `overrun = 0`, `CPU = 8,99%`, `imu = 237 µs` lệch `+0,85%` so với `R_LO`, `HWM` nhỏ nhất `114 w`), trực tiếp thực hiện rút dây `SDA`, bơm `UART_FLOOD`, chạy `CPU_OVERLOAD` (3A/3B) và `TASK_HANG` (IWDG reset `217,0–227,1 ms <= 296 ms`, đọc `postmortem`), rồi trả firmware về SSOT `1 Mbps` và hoàn thiện báo cáo.
 
 ## Giới hạn kiểm chứng
 
