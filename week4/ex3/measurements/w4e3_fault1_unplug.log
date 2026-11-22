@@ -1,0 +1,20 @@
+[TEL #    1 err=0] t=     0ms per=  10ms cpu= 0% jit= 0.00us wcrt= 0.00us over=0 stale=0 rec=0 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=0/0/0/0/0
+[TEL #   52 err=0] t=   510ms per=  10ms cpu= 9% jit=26.40us wcrt=44.10us over=0 stale=104 rec=0 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=138/208/148/114/146
+[TEL #  103 err=0] t=  1020ms per=  10ms cpu= 9% jit=26.40us wcrt=44.10us over=0 stale=104 rec=0 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=138/208/148/114/146
+[TEL #  154 err=0] t=  1530ms per=  10ms cpu= 9% jit=26.40us wcrt=44.15us over=0 stale=104 rec=0 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=138/208/148/114/146
+[TEL #  198 err=0] t=  1970ms per=  10ms cpu= 9% jit=728.39us wcrt=735.97us over=94 stale=154 rec=3 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=138/208/148/114/146
+>>> status
+period_ms=10 overrun=321 stale=1361 jitter_us=994 wcrt_us=1011 stop=0 HI
+>>> fault result
+kind=SENSOR_UNPLUG miss=0 decl=1 wdg_code=00000000 pc=00000000 lr=00000000 role=? cfsr=00000000 t=0
+>>> fault clear
+OK
+>>> status
+period_ms=10 overrun=321 stale=1734 jitter_us=994 wcrt_us=1011 stop=0 LO
+>>> fault sensor_unplug
+BUSY
+>>> fault result
+>>> fault clear
+OK
+>>> status
+period_ms=10 overrun=0 stale=104 jitter_us=26 wcrt_us=44 stop=0 LO

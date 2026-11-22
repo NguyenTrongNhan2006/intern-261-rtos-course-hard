@@ -1,0 +1,25 @@
+>>> status
+period_ms=10 overrun=0 stale=225 jitter_us=27 wcrt_us=44 stop=0 LO
+>>> stats
+aux/sh/tel/imu/ctl
+HWMw=130/208/148/114/146
+RT%(+idle/tmr)=0/0/0/3/3/91/0 cpu=9 hb_miss=0 low=0
+>>> wcrt
+HI/M,%/w
+ctl 97/45,2/146
+imu 429/237,1/114
+tel 609/68,0/148
+sh 1126/122,0/208
+aux 1376/389,0/130
+E2E 511/862
+>>> wcrt lo
+LO/M,%/w
+ctl 70/55,3/146
+imu 235/237,3/114
+tel 415/68,0/148
+sh 835/206,0/188
+aux 1155/389,0/130
+E2E 511/862
+>>> runtime
+RT% ctl/imu/tel/sh/aux/load/idle/tmr
+3/3/0/0/0/0/91/0 cpu=9

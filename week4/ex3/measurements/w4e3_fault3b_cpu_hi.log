@@ -1,0 +1,11 @@
+>>> fault cpu_overload_hi
+OK
+REBOOT_DETECTED_AT_HOST: 227.1 ms | [TEL #   52 err=0] t=     0ms per=  10ms cpu= 0% jit= 0.00us wcrt= 0.00us over=0 stale=0 rec=0 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=0/0/0/0/0
+>>> postmortem
+kind=CPU_OVERLOAD miss=1 decl=1 wdg_code=00000406 pc=08003830 lr=08004d69 role=load cfsr=00000000 t=516357
+>>> status
+period_ms=10 overrun=0 stale=104 jitter_us=26 wcrt_us=44 stop=0 LO
+>>> fault clear
+OK
+>>> status
+period_ms=10 overrun=0 stale=104 jitter_us=26 wcrt_us=44 stop=0 LO

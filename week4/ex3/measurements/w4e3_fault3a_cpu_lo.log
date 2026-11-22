@@ -1,0 +1,25 @@
+>>> fault cpu_overload
+OK
+[TEL #    1 err=0] t=413660ms per=  10ms cpu= 9% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/192/148/114/142
+[TEL #    2 err=0] t=413670ms per=  10ms cpu= 9% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/192/148/114/142
+[TEL #    3 err=0] t=413680ms per=  10ms cpu= 9% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/192/148/114/142
+[TEL #    4 err=0] t=413690ms per=  10ms cpu= 9% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/192/148/114/142
+[TEL #    5 err=0] t=413700ms per=  10ms cpu= 9% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/192/148/114/142
+[TEL #    6 err=0] t=413710ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #    7 err=0] t=413720ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #    8 err=0] t=413730ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #    9 err=0] t=413740ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #   10 err=0] t=413750ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #   11 err=0] t=413760ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #   12 err=0] t=413770ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #   13 err=0] t=413780ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #   14 err=0] t=413790ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+[TEL #   15 err=0] t=413800ms per=  10ms cpu=47% jit=27.32us wcrt=45.25us over=0 stale=1344 rec=52 stop=0 hb=0 low=0 HWMw(aux/sh/tel/imu/ctl)=130/168/148/114/142
+>>> status
+period_ms=10 overrun=0 stale=1344 jitter_us=27 wcrt_us=45 stop=0 HI
+>>> fault result
+kind=CPU_OVERLOAD miss=0 decl=1 wdg_code=00000000 pc=00000000 lr=00000000 role=? cfsr=00000000 t=0
+>>> fault clear
+OK
+>>> status
+period_ms=10 overrun=0 stale=1344 jitter_us=27 wcrt_us=45 stop=0 LO
