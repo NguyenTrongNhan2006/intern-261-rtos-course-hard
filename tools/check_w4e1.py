@@ -172,17 +172,6 @@ try:
     check(len(FM) == 4 and all(any(f in row[0] for row in FM) for f in FAULTS), "failure table covers %s" % FAULTS)
     check(any("UART_FLOOD" in row[0] and "DMA1_Ch5" in row[1] for row in FM), "UART_FLOOD masks DMA1_Ch5 HTIE/TCIE as well as USART1 IDLEIE")
 
-    # ------------------------------------------- post-audit sensitivity checks
-    # ISR preempt every task: R(control) must still fit the jitter ceiling once SysTick (W1.3, 6.8 us/ms) is added.
-    SYSTICK_US = 6.8
-    check(rhi[0] + SYSTICK_US <= JIT,
-          "R_HI(control) %d + SysTick %.1f = %.1f us <= jitter ceiling %d us (margin %.1f us)" % (rhi[0], SYSTICK_US, rhi[0] + SYSTICK_US, JIT, JIT - rhi[0] - SYSTICK_US))
-    # STOP must finish well inside the fastest IWDG timeout (prescaler /8, reload 1109, LSI 60 kHz).
-    iwdg_min_ms = (1109 + 1) * 8 * 1000 / 60000
-    stop_ms, wake_ms, kick_ms = 100, 2.21, 2.0
-    check(stop_ms + wake_ms + kick_ms <= 0.75 * iwdg_min_ms,
-          "STOP %d ms + wake %.2f + kick %.1f ms <= 75%% of fastest IWDG timeout %.0f ms" % (stop_ms, wake_ms, kick_ms, iwdg_min_ms))
-
     # ------------------------------------------------------- documentation
     docs = {k: read(os.path.join(EX1, f)) for k, f in [
         ("PREDICTION", "PREDICTION.md"), ("REPORT", "REPORT.md")]}

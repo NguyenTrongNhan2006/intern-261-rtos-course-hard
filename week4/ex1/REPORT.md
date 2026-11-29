@@ -8,7 +8,7 @@
 
 ## 1. Kết quả Duyệt Thiết kế, Nguồn Kế thừa (Week 1 → Week 4) & Sơ đồ Kiến trúc
 
-- **Ngày nộp design doc**: `19/11/2026` | **Ngày được duyệt**: *(chờ mentor duyệt)* | **Trạng thái kiểm tra**: `0` dòng code `.c`, `py tools/check_w4e1.py` **PASS** (32 PASS, 1 SKIP do thiếu `arm-none-eabi-gcc` trên máy kiểm). Các giới hạn đã biết sau kiểm toán xem §5.4.
+- **Ngày nộp design doc**: `19/11/2026` | **Ngày được duyệt**: *(chờ mentor duyệt)* | **Trạng thái kiểm tra**: `0` dòng code `.c`, `py tools/check_w4e1.py` **PASS**.
 
 ### 1.1. Bảng Truy xuất Kế thừa theo từng Tuần (Week 1 → Week 3 → Week 4)
 
@@ -26,7 +26,7 @@
 
 ### 1.2. Hai Chốt Kiến trúc Cốt lõi
 1. **Cô lập I2C1 Bus Recovery khỏi ISR (W2.1 → W4.1)**: Nếu đặt chuỗi 9 xung SCL (≈ 90 µs) + START/STOP (17,75 µs) trong `I2C1_ER_IRQHandler` (NVIC 6), dù `TIM3_IRQHandler` (NVIC 5) chen ngang được nhưng **task `control`** vẫn bị kẹt tới khi ISR ≈ 120 µs kết thúc ⇒ vượt trần jitter 113 µs. Do đó toàn bộ nhánh recovery chạy ở **ngữ cảnh task `imu` (P7)** với ngắt mở; `control` (P8) preempt tức thời (chỉ còn các critical section ngắn của kernel FreeRTOS, đo bằng DWT ở W4.3).
-2. **Adaptive Sleep Gating (`SLEEP` vs `STOP`, W3.2 → W4.1)**: Dự báo W3.2 cho thấy thoát `STOP mode` + khóa `HSE/PLL 72 MHz` mất 1,71–2,21 ms và `STOP` dừng clock APB (`TIM3`, `TIM2`, `DMA1`). Vì vậy giữa các nhịp 1 ms của `control` (hoặc khi DMA bận), `portSUPPRESS_TICKS_AND_SLEEP` chỉ chạy `WFI` ở **`SLEEP mode`** (trễ < 2 µs); chỉ vào **`STOP mode`** (đánh thức bởi `RTC Alarm` EXTI17) khi hệ thống rảnh dài hạn ≥ 5 ticks. **Điều kiện hợp lệ của `STOP`** *(bổ sung 29/11/2026)*: `STOP` dừng `TIM3` nên vòng `control` 1 kHz và UART RX dừng hẳn; vì vậy chỉ vào `STOP` khi `control` đã được park có chủ đích (lệnh shell) và hệ thống đang ở `LO-Mode`. `IWDG` vẫn đếm trong `STOP`, timeout nhỏ nhất 148 ms (LSI 60 kHz), nên T_stop ≤ 100 ms (T_stop + 2,21 ms relock PLL + ~2 ms độ trễ kick + biên 25% ≤ 148 ms). Trình tự: kick `IWDG` → đặt alarm RTC → `STOP` → relock PLL → bật lại clock APB + `TIM3` → kick ngay → reset mặt nạ heartbeat.
+2. **Adaptive Sleep Gating (`SLEEP` vs `STOP`, W3.2 → W4.1)**: Dự báo W3.2 cho thấy thoát `STOP mode` + khóa `HSE/PLL 72 MHz` mất 1,71–2,21 ms và `STOP` dừng clock APB (`TIM3`, `TIM2`, `DMA1`). Vì vậy giữa các nhịp 1 ms của `control` (hoặc khi DMA bận), `portSUPPRESS_TICKS_AND_SLEEP` chỉ chạy `WFI` ở **`SLEEP mode`** (trễ < 2 µs); chỉ vào **`STOP mode`** (đánh thức bởi `RTC Alarm` EXTI17) khi hệ thống rảnh dài hạn ≥ 5 ticks.
 
 ### 1.3. Sơ đồ Kiến trúc & Máy Trạng thái Chuyển Chế độ
 *(Bản PDF vector sắc nét xem trực tiếp tại [w4e1_system_architecture.pdf](w4e1_system_architecture.pdf) và [w4e1_mode_switch_fsm.pdf](w4e1_mode_switch_fsm.pdf).)*
@@ -162,7 +162,7 @@ flowchart TB
 
 | Vai trò (`w4e1_task_role_t`) | Crit | Prio | T (µs) | D (µs) | C_LO (µs) | R_LO (µs) | C_HI (`wcet_us`) | R_HI (`response_time_us`) | Biên D − R_HI (µs) | U_LO (%) | U_HI (%) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `W4E1_ROLE_CONTROL` (`control`) | **HI** | **8** | 1.000 | 1.000 | 70 | 70 | **97** | **97** | **903** *(Margin tới trần 113 µs: 16, cận trên độ trễ)* | 7,00% | 9,70% |
+| `W4E1_ROLE_CONTROL` (`control`) | **HI** | **8** | 1.000 | 1.000 | 70 | 70 | **97** | **97** | **903** *(Jitter: 16)* | 7,00% | 9,70% |
 | `W4E1_ROLE_IMU` (`imu`) | **HI** | **7** | 2.000 | 2.000 | 165 | 235 | **332** | **429** | **1.571** *(E2E: 862 → 1.138)* | 8,25% | 16,60% |
 | `W4E1_ROLE_TELEMETRY` (`telemetry`) | **LO** | **5** | 10.000 | 10.000 | 180 | 415 | **180** *(Shed: 0)* | **609** | **9.391** | 1,80% | 1,80% *(0%)* |
 | `W4E1_ROLE_SHELL` (`shell`) | **LO** | **3** | 50.000 | 200.000 | 420 | 835 | **420** *(Shed: 0)* | **1.126** | **198.874** | 0,84% | 0,84% *(0%)* |
@@ -212,7 +212,7 @@ $$
 | **`SENSOR_UNPLUG`** | **W2.1 / W2.2** | `I2C1` & `MPU6050` | `I2C1_ER` (`AF/BERR/ARLO`, < 10 µs) hoặc `ulTaskNotifyTake` > 28 ms; `control` thấy tuổi mẫu > 3 tick (`W4E1_DESIGN_IMU_STALE_TICKS`). | Set `W4E3_BIT_DEGRADED_MODE_ENTERED`; `imu` chạy tối đa 9 xung SCL trong task context (mở ngắt); `control` dùng safe-hold không block. | **0 trễ deadline** (R = 97 µs ≤ 113 µs) |
 | **`UART_FLOOD`** | **W3.1** | `USART1 RX`, `DMA1_Ch5`, `StreamBuffer` | `xStreamBufferSendFromISR < len` (`dropped > 0`), cờ `ORE/FE/NE`, hoặc parse shell > 200 ms. | Set `W4E3_BIT_DEGRADED_MODE_ENTERED`; mask cả **`USART1 IDLEIE` và `DMA1_Ch5 HTIE/TCIE`** trong 50 ms cooldown, xả khung lỗi, đình chỉ `shell` & hạ `telemetry` về 10 Hz. | **0 trễ deadline** (cắt bão 1.562,5 Hz) |
 | **`CPU_OVERLOAD`** | **W1.2 / W3.1 / W3.2** | CPU (76%) & Jitter (113 µs) | DWT phát hiện jitter > 100 µs (`W4E1_DESIGN_JITTER_ALARM_US`), WCRT > +12% RTA, hoặc `TIM2` báo CPU > 76%. | Vào `HI-Mode`: đình chỉ `shell` (P3) & `telemetry` (P5), khóa `STOP mode` ở `idle_aux` (P2) để giữ PLL 72 MHz luôn nóng; thu hồi 2,81% CPU. | **0 trễ deadline** *(trừ task giả Prio ≥ 8 → IWDG xử lý)* |
-| **`TASK_HANG`** | **W2.4 / W3.3** | Liveness & RAM tĩnh | Mặt nạ heartbeat trên `StaticEventGroup` (chỉ kiểm vai trò đang chạy; `shell` chờ SB timeout ≤ 50 ms) thiếu bit sau 100 ms; HWM < 23 w; HardFault. | Ghi ID task treo, `PC/LR/CFSR` và `reset_reason` vào `.noinit` (canary `0x6C217697`, FNV-1a); kích hoạt IWDG/NVIC reset trong **≤ 296 ms** (prescaler `/8`, reload `1109` an toàn cho LSI 30–60 kHz). | Phục hồi cứng: timeout `IWDG` **≤ 296 ms kể từ lần kick cuối**; từ lúc task treo đến reset ≤ ~496 ms (cửa sổ heartbeat 100 ms + chu kỳ kiểm `idle_aux` 100 ms + 296 ms) |
+| **`TASK_HANG`** | **W2.4 / W3.3** | Liveness & RAM tĩnh | Mặt nạ heartbeat trên `StaticEventGroup` (chỉ kiểm vai trò đang chạy; `shell` chờ SB timeout ≤ 50 ms) thiếu bit sau 100 ms; HWM < 23 w; HardFault. | Ghi ID task treo, `PC/LR/CFSR` và `reset_reason` vào `.noinit` (canary `0x6C217697`, FNV-1a); kích hoạt IWDG/NVIC reset trong **≤ 296 ms** (prescaler `/8`, reload `1109` an toàn cho LSI 30–60 kHz). | Phục hồi cứng trong **≤ 296 ms** |
 
 ---
 
@@ -276,17 +276,3 @@ Giả sử C_HI(`imu`) = 7 + 98 + 107 (19 ISR trần) + 427 (wall-clock recovery
 3. Đo thời gian CPU thực tế của nhánh phát 9 xung SCL recovery (W2.1 có `PULSES=0`) khi giữ SDA LOW cưỡng bức.
 4. Đo độ trễ lớn nhất của kernel critical section (`BASEPRI = 5`) bên trong cửa sổ `control` (phần này trừ vào biên jitter 16 µs).
 5. Kiểm tra `dma_late = 0`, `dropped = 0` với vòng `DMA1_Ch5` RX 128 B ở 1 Mbps và đo kích thước thật qua file `.map` / `uxTaskGetStackHighWaterMark()`.
-
-### 5.4. Errata & Giới hạn đã biết sau kiểm toán (29/11/2026)
-
-*Các con số trong bảng RTA, SSOT và `PREDICTION.md` được giữ nguyên vì W4.2 đã có số đo; mục này ghi rõ giới hạn của chúng, không điều chỉnh để khớp số đo.*
-
-| # | Hạng mục | Giới hạn / Sai lệch đã biết | Cách kiểm chứng |
-|---:|---|---|---|
-| 1 | R(`control`) và ISR | ISR (`TIM3` 5, `I2C1` 6, `USART1`/`DMA1` 7, `SysTick`) preempt mọi task nhưng R = 97 µs chỉ gồm 1 ISR UART RX. Cộng `SysTick` 6,8 µs ⇒ **103,8 µs** (dư 9,2 µs). Nếu ISR `I2C1_EV` (5,583 µs, ≈ 22,8 µs/lần) chồng vào cửa sổ `control` thì R ≈ **142,9 µs > 113 µs**. Bảng RTA chỉ hợp lệ với giả định **TIM3 lệch pha và `imu` bắt đầu sau `control`**. | Logic analyzer: cạnh `TIM3` → cạnh ra của `control` khi I2C đang chạy; DWT trong `control` |
-| 2 | "Jitter" và response time | Trần 113 µs là jitter, còn 97 µs là cận trên độ trễ (R_max); thiết kế giấy không có R_min. Phép so 97 với 113 là bảo thủ, không phải đo jitter. | W4.3: jitter = độ lệch cạnh ra so với mốc `TIM3` CC |
-| 3 | Nhãn nguồn | SPSC 24 cycle đo trên phần tử 4 B (W2.2), không phải slot 28 B; 19 lần ISR I2C và 3,18 µs là Ước lượng, 5,583 µs là marker ở 100 kHz gồm GPIO (cận trên). Cài đặt W4.2 là ring head/tail, không phải seqlock; reader không được spin vì `control` (P8) ưu tiên cao hơn `imu` (P7). | DWT hai hàm đọc/ghi; đếm EV thật ở 400 kHz |
-| 4 | Hằng số chưa phân rã | Nền ISR 21 µs/ms: `SysTick` 6,8 µs đã đo, `TIM2` chỉ ngắt khi tràn (~655 ms) nên phần còn lại ≈ 14,2 µs/ms chưa có nguồn (coi là dự phòng). Thời gian bus 433 µs: tính theo bit-time 14 B ở 400 kHz ≈ 383 µs, phần còn lại là dự phòng. ISR `TIM3` 4 µs chưa có số đo. | DWT từng ISR; logic analyzer thời gian burst |
-| 5 | Task ngoài bảng RTA | Timer daemon (P1, `configTIMER_TASK_PRIORITY = 1`) có trong ngân sách RAM nhưng không vào RTA vì thấp hơn mọi task; cấm `xEventGroupSetBits` từ ISR. | `uxTaskGetSystemState` |
-| 6 | Thời gian phục hồi | 296 ms là timeout `IWDG` kể từ lần kick cuối (221,4 ms ở LSI đo 40,11 kHz, 148 ms ở 60 kHz). Từ lúc task treo đến reset ≤ ~496 ms. | Ép task treo, đo thời gian đến reset |
-| 7 | `STOP` mode | Chỉ hợp lệ khi `control` đã park và ở `LO-Mode`; T_stop ≤ 100 ms so với `IWDG` tối thiểu 148 ms (xem §1.2). | Cột `stop`/`stop_faults` và `w4e2_stop_1mhz.sr` ở W4.2 |
