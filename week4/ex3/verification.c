@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+/* STEP 1. Thứ tự đo theo 5 role W4.1. Runtime còn tính load, Idle và timer daemon. */
 enum { IDLE_COUNTER = W4E3_ROLE_LOAD + 1u, TIMER_COUNTER, RUNTIME_TASKS };
 _Static_assert(RUNTIME_TASKS == 8u, "five roles, load, idle and timer daemon");
 
@@ -23,6 +24,7 @@ const char *w4e3_role_name(uint32_t role)
     return role_names[role < W4E3_ROLE_UNKNOWN ? role : W4E3_ROLE_UNKNOWN];
 }
 
+/* STEP 2. Ghi chuỗi và số nguyên vào buffer có giới hạn. */
 void w4e3_append_text(reply_writer_t *writer, const char *text)
 {
     const size_t count = strlen(text);
@@ -53,6 +55,7 @@ void w4e3_verification_init(const TaskHandle_t *roles, TaskHandle_t load)
     handles[W4E3_ROLE_LOAD] = load;
 }
 
+/* STEP 3. Giữ giá trị cycle lớn nhất từ lúc boot. IMU có thêm max E2E. */
 void w4e3_measure(uint32_t role, uint32_t cycles)
 {
     if (cycles > max_cycles[role]) {
@@ -75,6 +78,8 @@ static uint32_t percent(uint32_t ticks, uint32_t total)
     return ticks >= total ? 100u : (uint32_t)((uint64_t)ticks * 100u / total);
 }
 
+/* STEP 4. Mỗi cửa sổ 100 ms lấy delta TIM2 để tính CPU, rồi đọc stack HWM ngoài vùng khóa.
+ * CPU tổng lấy 100% trừ phần của Idle task. */
 uint32_t w4e3_verification_collect(void)
 {
     uint32_t counters[RUNTIME_TASKS];
@@ -116,6 +121,7 @@ uint32_t w4e3_runtime_percent(uint32_t role)
                role == W4E1_NUM_ROLES + 1u ? TIMER_COUNTER : role];
 }
 
+/* STEP 5. Lấy cận RTA theo role W4.1 và đổi max cycle sang us. wcrt lo chọn cận LO. */
 void fault_injection_get_verification_sample(uint32_t role, w4e3_verification_sample_t *out)
 {
     if (out == NULL) {
@@ -171,6 +177,8 @@ void w4e3_format_wcrt(reply_writer_t *writer, bool lo)
     w4e3_append_text(writer, "\n");
 }
 
+/* STEP 6. Formatter runtime dùng mảng tĩnh và thống kê tích lũy từ uxTaskGetSystemState().
+ * Shell canh pha TIM3 trước khi chụp snapshot. */
 void vTaskGetRunTimeStatistics(char *pcWriteBuffer, size_t uxBufferLength)
 {
     if (pcWriteBuffer == NULL || uxBufferLength == 0u) {

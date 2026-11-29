@@ -2,6 +2,7 @@
 #include "task.h"
 #include "w4e3_internal.h"
 
+/* STEP 1. TIM3 đếm 1 MHz, tạo nhịp control 1 kHz tại compare +500 us. */
 #define TIMER_HZ 1000000u
 #define CONTROL_PERIOD_US (TIMER_HZ / W4E1_CONTROL_LOOP_HZ)
 #define CONTROL_PHASE_US (CONTROL_PERIOD_US / 2u)
@@ -9,6 +10,7 @@
 static bool release_valid;
 static uint32_t last_release_rt;
 
+/* STEP 2. Canh CNT theo SysTick khi bật lại TIM3 và bỏ so khoảng cách ở nhịp đầu. */
 void w4e3_control_clock_start(void)
 {
     TIM3->SR = 0u;
@@ -35,6 +37,7 @@ void w4e3_control_clock_stop(void)
     NVIC_ClearPendingIRQ(TIM3_IRQn);
 }
 
+/* STEP 3. Hook FreeRTOS khởi tạo SysTick và ngắt TIM3 CC1 ở NVIC 5. */
 void vPortSetupTimerInterrupt(void)
 {
     configASSERT(SystemCoreClock == 72000000u);
@@ -59,7 +62,7 @@ void vPortSetupTimerInterrupt(void)
 
 void w4e3_tim3(const uint32_t *frame, uint32_t exc_return) __attribute__((used));
 
-/* EXC_RETURN identifies the stack containing the interrupted PC and LR. */
+/* STEP 4. Đọc EXC_RETURN để chọn MSP hoặc PSP và chuyển exception frame sang C. */
 __attribute__((naked)) void TIM3_IRQHandler(void)
 {
     __asm volatile(
@@ -71,6 +74,7 @@ __attribute__((naked)) void TIM3_IRQHandler(void)
         "b w4e3_tim3\n");
 }
 
+/* STEP 5. Bù độ trễ compare để lấy mốc release. Khoảng cách trên TIM2 cho biết số nhịp bị bỏ qua. */
 void w4e3_tim3(const uint32_t *frame, uint32_t exc_return)
 {
     if ((TIM3->SR & TIM_SR_CC1IF) != 0u) {

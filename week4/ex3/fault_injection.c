@@ -21,7 +21,8 @@ typedef struct {
     uint32_t uptime_ticks, state, checksum;
 } reset_record_t;
 
-/* Retain the armed record if reset interrupts the write of a captured frame. */
+/* STEP 1. Slot 0 giữ bản armed, slot 1 giữ bản capture.
+ * Nếu reset chen lúc ghi slot 1, boot vẫn còn slot 0 để đọc. */
 static volatile reset_record_t journal[2] __attribute__((section(".noinit"), aligned(4)));
 static StaticEventGroup_t fault_storage;
 static EventGroupHandle_t fault_events;
@@ -37,6 +38,7 @@ static volatile uint32_t missing_role = W4E3_ROLE_UNKNOWN;
 static w4e3_fault_result_t last_result = { .kind = W4E3_FAULT_COUNT };
 static reset_record_t last_record = { .hung_role = W4E3_ROLE_UNKNOWN };
 
+/* STEP 2. Kiểm tra canary và FNV-1a. __DSB giữ thứ tự ghi dữ liệu trước checksum. */
 static uint32_t checksum(const volatile reset_record_t *record)
 {
     const volatile uint8_t *byte = (const volatile uint8_t *)record;
@@ -72,6 +74,7 @@ static bool valid_record(unsigned slot)
            journal[slot].checksum == checksum(&journal[slot]);
 }
 
+/* Mã reset dùng byte 1 cho kind + 1 và byte 0 cho role + 1. */
 static reset_record_t record_for(w4e3_fault_kind_t kind, uint32_t role,
                                  TickType_t now, uint32_t state)
 {
@@ -93,6 +96,8 @@ static void read_frame(reset_record_t *record, const uint32_t *frame)
     record->cfsr = SCB->CFSR;
 }
 
+/* STEP 3. Đọc cờ reset RCC, ưu tiên bản capture hợp lệ rồi đánh dấu đã đọc.
+ * IWDG dùng prescaler /8, reload 1109, tối đa 296 ms ở LSI 30 kHz. */
 void fault_injection_init(uint32_t *out_prev_reason)
 {
     fault_events = xEventGroupCreateStatic(&fault_storage);
@@ -143,6 +148,8 @@ static void seal_result(void)
     }
 }
 
+/* STEP 4. Chốt số deadline miss và ghi bản armed trước khi kích fault.
+ * Dọn bit EventGroup sau khi ra khỏi critical section. */
 static bool request(w4e3_fault_kind_t kind, uint32_t role, bool high, bool wait)
 {
     if ((unsigned)kind >= W4E3_FAULT_COUNT) {
@@ -212,6 +219,8 @@ void fault_injection_trigger(w4e3_fault_kind_t kind)
     }
 }
 
+/* STEP 5. Chốt kết quả khi thấy suy giảm, rồi set bit EventGroup ở ngoài critical section.
+ * Với UART flood, đối chiếu số miss từ lúc bắt đầu cooldown. */
 static void observe(w4e3_fault_kind_t kind, uint32_t misses_at_start)
 {
     bool notify = false;
@@ -264,6 +273,7 @@ bool w4e3_fault_wait_step(TickType_t wait)
     return (xEventGroupWaitBits(fault_events, mask, pdFALSE, pdFALSE, wait) & mask) != 0u;
 }
 
+/* STEP 6. Gỡ fault đang tiêm và yêu cầu bàn giao shell về LO nếu đang ở HI. */
 bool w4e3_fault_clear(void)
 {
     taskENTER_CRITICAL();
@@ -294,6 +304,7 @@ bool w4e3_fault_allows_stop(void)
     return active_kind == W4E3_FAULT_COUNT;
 }
 
+/* STEP 7. Chờ đủ 5 ms tính từ lúc arm để shell có thời gian gửi ACK, sau đó treo role đích. */
 void w4e3_fault_check_hang(uint32_t role)
 {
     if (!reset_armed || target_role != role) {
@@ -316,6 +327,7 @@ bool w4e3_watchdog_allows_stop(void)
                            pdMS_TO_TICKS(MAX_KICK_AGE_FOR_STOP_MS);
 }
 
+/* STEP 8. Chỉ nạp IWDG khi đủ heartbeat và chưa arm ca reset. Thiếu bit thì lưu role để tra lỗi. */
 void w4e3_watchdog_check(uint32_t missing_mask)
 {
     taskENTER_CRITICAL();
@@ -333,6 +345,8 @@ void w4e3_watchdog_check(uint32_t missing_mask)
     taskEXIT_CRITICAL();
 }
 
+/* STEP 9. TIM3 ghi dấu vết khi task treo, có deadline miss hoặc trễ nạp IWDG.
+ * Ngưỡng dự phòng 120 ms chừa thời gian trước hạn nhanh nhất 148 ms. */
 void w4e3_fault_timer(const uint32_t *frame, uint32_t exc_return, BaseType_t *woken)
 {
     const TickType_t now = xTaskGetTickCountFromISR();
@@ -368,6 +382,7 @@ void w4e3_fault_timer(const uint32_t *frame, uint32_t exc_return, BaseType_t *wo
     }
 }
 
+/* STEP 10. HardFault và stack overflow ghi bản capture trước khi gọi NVIC_SystemReset. */
 static void reset_after_fault(uint32_t role, const uint32_t *frame, uint32_t source)
     __attribute__((noreturn));
 
@@ -428,6 +443,7 @@ static void append_hex(reply_writer_t *writer, uint32_t value)
     w4e3_append_text(writer, text);
 }
 
+/* STEP 11. In kết quả cho fault result/postmortem. PC và LR cần đối chiếu với ELF đúng bản đã nạp. */
 void w4e3_format_fault(reply_writer_t *writer)
 {
     static const uint8_t assigned_index[W4E3_FAULT_COUNT] = {

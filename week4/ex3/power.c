@@ -3,6 +3,7 @@
 #include "gpio.h"
 #include "w4e3_internal.h"
 
+/* STEP 1. Tickless idle chọn WFI hoặc STOP + RTC. Mỗi lượt STOP giới hạn 80 tick để chừa hạn IWDG. */
 #define CORE_HZ 72000000u
 #define CYCLES_PER_TICK (CORE_HZ / configTICK_RATE_HZ)
 #define RTC_EXTI (1u << 17u)
@@ -59,6 +60,7 @@ static uint32_t rtc_count(void)
     return (checked_high << 16u) | low;
 }
 
+/* STEP 2. Đo 2048 chu kỳ RTC bằng DWT để quy đổi số đếm LSI khi bù tick. */
 static uint32_t measure_lsi(void)
 {
     const uint32_t initial = rtc_count();
@@ -114,6 +116,7 @@ static bool init_lsi(void)
     return lsi_millihz != 0u;
 }
 
+/* STEP 3. PA0 đánh dấu STOP. RTC Alarm (EXTI17) hoặc cạnh xuống PA10 (EXTI10) đánh thức MCU. */
 void w4e3_power_init(void)
 {
     gpio_clock_enable(GPIOA);
@@ -174,6 +177,7 @@ static bool rtc_alarm(uint32_t target)
     return rtc_wait_write();
 }
 
+/* STEP 4. Sau STOP, bật lại HSE và PLL rồi chuyển SYSCLK về 72 MHz. */
 static void restore_clock(void)
 {
     const uint32_t timeout = 800000u;
@@ -215,6 +219,8 @@ static void restart_systick(uint32_t control, uint32_t cycles)
     SysTick->LOAD = CYCLES_PER_TICK - 1u;
 }
 
+/* STEP 5. Dừng SysTick, đặt alarm sớm 3 tick để chừa thời gian wake.
+ * Khi thức, dùng RTC bù tick rồi khôi phục pha SysTick. */
 static void stop_with_alarm(TickType_t expected)
 {
     const TickType_t idle = expected < MAX_STOP_TICKS ? expected : MAX_STOP_TICKS;
@@ -295,6 +301,8 @@ static void stop_with_alarm(TickType_t expected)
     restart_systick(systick_control, CYCLES_PER_TICK - (uint32_t)(elapsed % CYCLES_PER_TICK));
 }
 
+/* STEP 6. Khi quiesce, chỉ vào STOP nếu watchdog còn đủ thời gian, TIM3 dừng và I2C/UART rảnh.
+ * Các trường hợp còn lại dùng WFI nếu scheduler cho phép ngủ. */
 void w4e3_sleep(uint32_t expected_idle_ticks)
 {
     const uint32_t primask = __get_PRIMASK();

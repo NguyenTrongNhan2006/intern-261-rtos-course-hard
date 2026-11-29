@@ -10,6 +10,7 @@
 #include <stdatomic.h>
 #include <string.h>
 
+/* STEP 1. Role nội bộ theo W4.1 từ P8 xuống P2. Telemetry vẫn đóng gói theo thứ tự W4.2. */
 enum task_role {
     CONTROL = W4E1_ROLE_CONTROL, IMU = W4E1_ROLE_IMU, TELEMETRY = W4E1_ROLE_TELEMETRY,
     SHELL = W4E1_ROLE_SHELL, IDLE_AUX = W4E1_ROLE_IDLE_AUX
@@ -75,6 +76,7 @@ static EventGroupHandle_t heartbeat;
 /* Require a role for a complete watchdog window after it is resumed. */
 static EventBits_t heartbeat_window_mask = HEARTBEAT_MASK;
 
+/* STEP 2. IMU ghi slot trước khi publish head. Control đọc mẫu mới nhất rồi cập nhật tail. */
 static void publish_imu(const w4e2_imu_sample_t *sample)
 {
     const uint32_t head = atomic_load_explicit(&imu_head, memory_order_relaxed);
@@ -111,6 +113,8 @@ static float clamp_control(float value)
     return value;
 }
 
+/* STEP 3. Control chạy theo nhịp TIM3. Mẫu IMU quá hạn thì safe-hold. Báo SENSOR_UNPLUG khi phát hiện suy giảm.
+ * Jitter tính từ release đến lúc chạy. WCRT tính đến lúc xử lý xong. */
 static void control_task(void *arg)
 {
     (void)arg;
@@ -183,6 +187,8 @@ static void control_task(void *arg)
     }
 }
 
+/* STEP 4. IMU chạy mỗi hai nhịp control. Đợi 100 ms sau wake, retry sau lỗi 20 ms.
+ * Active WCRT loại thời gian chờ bus thuần. E2E đối chiếu TIM2 khi WFI làm DWT ngừng đếm. */
 static void imu_task(void *arg)
 {
     (void)arg;
@@ -267,6 +273,7 @@ static uint32_t crc32(const uint8_t *data, size_t len)
     return ~crc;
 }
 
+/* STEP 5. Chụp status và phát khung 80 B có CRC qua DMA. UART flood giới hạn nhịp còn tối đa 10 Hz. */
 static void send_telemetry(TickType_t now)
 {
     /* 20 little-endian words, magic W4E2, followed by CRC32 over words 0-18. */
@@ -324,6 +331,8 @@ static void telemetry_task(void *arg)
     }
 }
 
+/* STEP 6. Parser dùng chung cho shell LO và idle_aux ở HI. Giới hạn 256 B/50 ms, timeout 200 ms.
+ * Đo WCRT lệnh sau khi bỏ phần chờ canh pha của runtime. */
 static bool service_shell(TickType_t max_wait)
 {
     const TickType_t timeout = pdMS_TO_TICKS(W4E2_SHELL_CMD_TIMEOUT_MS);
@@ -434,6 +443,7 @@ static void shell_task(void *arg)
     }
 }
 
+/* STEP 7. Tải P6 chạy theo burst để idle_aux còn giám sát được. Tải P9 treo để thử đường IWDG. */
 static void load_task(void *arg)
 {
     (void)arg;
@@ -463,6 +473,8 @@ void w4e3_wake_aux(void)
     (void)xTaskAbortDelay(tasks[IDLE_AUX]);
 }
 
+/* STEP 8. Vào HI thì dừng telemetry/load và thu hẹp mặt nạ heartbeat.
+ * Shell tự park ở điểm an toàn. idle_aux giữ quyền console đến khi bàn giao về LO. */
 void w4e3_set_hi_mode(void)
 {
     vTaskSuspendAll();
@@ -501,6 +513,8 @@ static void finish_shell_handoff(void)
     (void)xTaskResumeAll();
 }
 
+/* STEP 9. Mỗi 100 ms kiểm tra heartbeat, CPU, jitter và HWM. Quá ngưỡng CPU/jitter thì vào HI.
+ * Trong HI, xử lý console mỗi 5 ms để vẫn nhận được fault clear. */
 static void idle_aux_task(void *arg)
 {
     (void)arg;
@@ -567,6 +581,7 @@ static void idle_aux_task(void *arg)
     }
 }
 
+/* STEP 10. Tạo driver, EventGroup và task tĩnh. Kiểm tra priority khớp bảng RTA. */
 void mixed_criticality_system_init(void)
 {
     static const struct {
@@ -603,6 +618,8 @@ void mixed_criticality_system_init(void)
     w4e3_verification_init(tasks, load_task_handle);
 }
 
+/* STEP 11. TIM3 cộng nhịp bị bỏ qua và job trước còn pending, rồi thông báo control/IMU.
+ * Chuyển exception frame cho đường chẩn đoán watchdog. */
 void w4e3_control_release_from_isr(uint32_t release, uint32_t release_runtime,
                                    uint32_t skipped, const uint32_t *frame, uint32_t exc_return)
 {
@@ -754,6 +771,7 @@ static bool parse_period(const char *text, uint32_t *period)
     return value >= TELEMETRY_MIN_MS && value <= TELEMETRY_MAX_MS;
 }
 
+/* STEP 12. Quiesce dừng TIM3, bỏ mẫu IMU cũ theo epoch và cập nhật heartbeat. */
 static void set_quiesce(bool pause)
 {
     taskENTER_CRITICAL();
@@ -817,6 +835,7 @@ static bool fault_command(const char *command, reply_writer_t *writer)
     return false;
 }
 
+/* STEP 13. Điều phối status/stats, đo WCRT/runtime và lệnh fault qua reply buffer chung. */
 bool mixed_criticality_system_shell_exec(const char *cmd_line, char *reply, uint32_t len)
 {
     if (reply == NULL || len == 0u) {

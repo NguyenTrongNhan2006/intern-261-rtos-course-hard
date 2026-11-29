@@ -3,6 +3,7 @@
 #include "task.h"
 #include "w4e3_internal.h"
 
+/* STEP 1. MPU6050 ở địa chỉ 0x68. Biến transfer giữ trạng thái giao dịch đang chạy qua ISR. */
 #define MPU_ADDRESS 0x68u
 #define MPU_PWR_MGMT_1 0x6bu
 #define MPU_SAMPLE_DIV 0x19u
@@ -39,6 +40,8 @@ bool w4e3_imu_is_cut(void)
     return disconnected;
 }
 
+/* STEP 2. Đo từ lúc IMU block đến lúc ISR báo xong hoặc kernel đưa task về Ready.
+ * Lấy thời gian chờ trừ phần ISR I2C để được thời gian chờ bus thuần. */
 uint32_t w4e3_imu_bus_wait_cycles(void)
 {
     return bus_wait_cycles - bus_isr_cycles;
@@ -71,6 +74,7 @@ static void delay_us(uint32_t us)
     }
 }
 
+/* STEP 3. PB6/PB7 dùng AF Open-Drain với I2C1 400 kHz, chuyển GPIO Open-Drain khi recovery. */
 static void configure_pins(bool alternate)
 {
     GPIOB->BSRR = GPIO_BSRR_BS6 | GPIO_BSRR_BS7;
@@ -148,7 +152,7 @@ static bool wait_scl_high(void)
 
 static void recover_bus(void)
 {
-    /* W2.1 GPIO recovery, called with the bus mutex held and interrupts open. */
+    /* STEP 4. Giữ mutex bus và mở ngắt khi phát tối đa 9 xung SCL rồi cấu hình lại I2C1. */
     ++recovery_count;
     last_recovery_pulses = 0u;
     I2C1->CR2 &= ~I2C_INTERRUPTS;
@@ -186,6 +190,7 @@ static void recover_bus(void)
     configure_i2c();
 }
 
+/* STEP 5. Ghi kết quả giao dịch, tắt ngắt I2C và đánh thức owner qua notification slot 1. */
 static void complete_from_isr(bool ok)
 {
     I2C1->CR2 &= ~I2C_INTERRUPTS;
@@ -242,6 +247,7 @@ static void receive_from_isr(uint32_t sr1)
     }
 }
 
+/* STEP 6. Ghi địa chỉ thanh ghi, Repeated START rồi đọc burst. Nhánh lỗi báo về task để recovery. */
 static void handle_event(void)
 {
     const uint32_t sr1 = I2C1->SR1;
@@ -318,6 +324,7 @@ void I2C1_ER_IRQHandler(void)
     account_isr(start, was_waiting);
 }
 
+/* STEP 7. Task giữ mutex và chờ ISR tối đa 28 ms. Bus lỗi hoặc bị cắt giả lập thì chạy recovery. */
 static bool exchange(const uint8_t *tx, uint8_t tx_len, uint8_t *rx, uint8_t rx_len)
 {
     configASSERT(rx_len == 0u || rx_len >= 3u);
@@ -389,6 +396,7 @@ static int16_t read_be16(const uint8_t *raw)
     return (int16_t)(((uint16_t)raw[0] << 8u) | raw[1]);
 }
 
+/* STEP 8. Đọc burst 14 byte, đổi dữ liệu sang g/deg/s và giữ tick trước giao dịch để kiểm tra mẫu cũ. */
 bool w4e3_imu_read(w4e2_imu_sample_t *sample)
 {
     static const uint8_t reg = MPU_ACCEL_XOUT_H;

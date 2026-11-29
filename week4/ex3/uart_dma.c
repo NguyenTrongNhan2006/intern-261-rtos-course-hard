@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+/* STEP 1. USART1 dùng baud W4.1 hoặc baud override đã cấu hình khi build. */
 #ifndef W4E2_UART_BAUD_BPS
 #define W4E2_UART_BAUD_BPS W4E1_TELEMETRY_BAUD_BPS
 #endif
@@ -69,6 +70,7 @@ static void disable_rx(void)
     NVIC_ClearPendingIRQ(DMA1_Channel5_IRQn);
 }
 
+/* STEP 2. PA9 TX qua DMA1 Ch4, PA10 RX qua Ch5 dạng vòng. USART1/DMA cùng NVIC 7. */
 void w4e3_uart_init(void)
 {
     rx_stream = xStreamBufferCreateStatic(sizeof rx_storage, 1u, rx_storage, &rx_control);
@@ -110,6 +112,8 @@ static size_t rx_position(void)
     return (RX_BYTES - DMA1_Channel5->CNDTR) & (RX_BYTES - 1u);
 }
 
+/* STEP 3. Khi flood/lỗi frame, tắt RX 50 ms và ghi số miss tại thời điểm phát hiện.
+ * RX mở lại sau cooldown. giới hạn telemetry giữ tới fault clear. */
 static void begin_cooldown(TickType_t now)
 {
     disable_rx();
@@ -169,6 +173,7 @@ uint32_t w4e3_uart_tx_errors(void)
     return tx_errors;
 }
 
+/* STEP 4. Gom tối đa nửa vòng DMA vào StreamBuffer mỗi lượt ISR. Tồn đọng quá lớn thì cooldown. */
 static void collect_from_isr(BaseType_t *woken)
 {
     const size_t position = rx_position();
@@ -199,6 +204,7 @@ static void collect_from_isr(BaseType_t *woken)
     }
 }
 
+/* STEP 5. USART xử lý IDLE/lỗi qua SR rồi DR. DMA RX xử lý HT/TC hoặc lỗi truyền. */
 void USART1_IRQHandler(void)
 {
     BaseType_t woken = pdFALSE;
@@ -246,6 +252,7 @@ size_t w4e3_uart_receive(uint8_t *byte, TickType_t wait)
     return xStreamBufferReceive(rx_stream, byte, 1u, wait);
 }
 
+/* STEP 6. TX dùng hai buffer luân phiên. ISR nhả slot vừa phát để task có thể xếp gói mới. */
 static void start_tx(void)
 {
     USART1->SR = ~USART_SR_TC;
@@ -322,6 +329,7 @@ bool w4e3_uart_send(const void *data, size_t len, TickType_t wait)
     return queued;
 }
 
+/* STEP 7. Chờ USART TC, bảo đảm RX rảnh rồi tắt RX để vào STOP. Wake theo PA10 thì mở RX lại. */
 bool w4e3_uart_prepare_stop(void)
 {
     /* Called from the idle task with PRIMASK set. TX DMA TC alone is too early:

@@ -7,6 +7,7 @@
 #include "task.h"
 #include "../../ex1/include/mixed_criticality_design.h"
 
+/* STEP 1. Slot 1 dành cho I/O, slot 2 dành cho đồng bộ runtime. Slot 0 dùng cho StreamBuffer hoặc nhịp task. */
 enum {
     W4E3_IO_NOTIFY_INDEX = 1u,
     W4E3_STATS_NOTIFY_INDEX = 2u,
@@ -22,6 +23,7 @@ typedef struct {
     bool full;
 } reply_writer_t;
 
+/* STEP 2. Hàm format shell và lấy mẫu verification (verification.c). */
 void w4e3_append_text(reply_writer_t *writer, const char *text);
 void w4e3_append_number(reply_writer_t *writer, uint32_t value);
 void w4e3_format_wcrt(reply_writer_t *writer, bool lo);
@@ -37,6 +39,7 @@ uint32_t w4e3_verification_collect(void);
 uint32_t w4e3_stack_hwm(uint32_t role);
 uint32_t w4e3_runtime_percent(uint32_t role);
 
+/* STEP 3. Nhịp release TIM3, trạng thái hệ thống và chuyển mode. */
 void w4e3_control_clock_start(void);
 void w4e3_control_clock_stop(void);
 void w4e3_control_release_from_isr(uint32_t release, uint32_t release_runtime,
@@ -50,6 +53,7 @@ void w4e3_leave_hi_mode(void);
 void w4e3_start_load(bool high);
 void w4e3_wake_aux(void);
 
+/* STEP 4. Arm/clear fault, xử lý heartbeat và chụp post-mortem. */
 bool w4e3_fault_request(w4e3_fault_kind_t kind, uint32_t role, bool high);
 bool w4e3_fault_clear(void);
 void w4e3_fault_observe(w4e3_fault_kind_t kind);
@@ -64,6 +68,7 @@ void w4e3_fault_timer(const uint32_t *frame, uint32_t exc_return,
                        BaseType_t *woken);
 void w4e3_fault_stack_overflow(uint32_t role) __attribute__((noreturn));
 
+/* STEP 5. Driver I2C1, mẫu IMU và thời gian chờ bus thuần. */
 void w4e3_imu_init(void);
 bool w4e3_imu_wake(void);
 bool w4e3_imu_configure(void);
@@ -75,6 +80,7 @@ bool w4e3_imu_busy(void);
 uint32_t w4e3_imu_recoveries(void);
 uint32_t w4e3_imu_recovery_pulses(void);
 
+/* STEP 6. USART1 DMA, cooldown và phối hợp với STOP mode. */
 void w4e3_uart_init(void);
 bool w4e3_uart_send(const void *data, size_t len, TickType_t wait);
 size_t w4e3_uart_receive(uint8_t *byte, TickType_t wait);
