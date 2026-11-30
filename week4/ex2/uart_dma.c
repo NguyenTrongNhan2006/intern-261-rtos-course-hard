@@ -8,6 +8,8 @@
 
 #include <string.h>
 
+/* STEP 1: Vòng DMA RX 128 B (HT/TC mỗi 64 B), StreamBuffer 512 B và TX ping-pong 2x128 B.
+ * Lỗi baud/tràn hoặc flood sẽ tăng rx_faults và khóa RX tạm 50 ms để bảo vệ control 1 kHz. */
 #ifndef W4E2_UART_BAUD_BPS
 #define W4E2_UART_BAUD_BPS W4E1_TELEMETRY_BAUD_BPS
 #endif
@@ -68,6 +70,7 @@ static void disable_rx(void)
     NVIC_ClearPendingIRQ(DMA1_Channel5_IRQn);
 }
 
+/* Khởi tạo USART1 + DMA1_Ch4 (TX) + DMA1_Ch5 (RX), PA9 AF-PP 50 MHz, PA10 Pull-Up, NVIC 7. */
 void w4e2_uart_init(void)
 {
     rx_stream = xStreamBufferCreateStatic(sizeof rx_storage, 1u, rx_storage, &rx_control);
@@ -109,6 +112,7 @@ static size_t rx_position(void)
     return (RX_BYTES - DMA1_Channel5->CNDTR) & (RX_BYTES - 1u);
 }
 
+/* STEP 2: Cooldown 50 ms khi flood/ORE/FE/NE/bad_frame: tắt cả IDLEIE lẫn DMA1_Ch5. */
 static void begin_cooldown(TickType_t now)
 {
     disable_rx();
@@ -156,6 +160,8 @@ uint32_t w4e2_uart_tx_errors(void)
     return tx_errors;
 }
 
+/* STEP 3: Chép byte mới vào StreamBuffer theo lô <= 64 B để giữ ISR < 16 us.
+ * Quá 3/4 vòng hoặc StreamBuffer đầy sẽ kích cooldown thay vì để hỏng con trỏ. */
 static void collect_from_isr(BaseType_t *woken)
 {
     const size_t position = rx_position();
@@ -186,6 +192,7 @@ static void collect_from_isr(BaseType_t *woken)
     }
 }
 
+/* STEP 4: ISR USART1 xóa IDLE/ORE/FE/NE đúng trình tự SR -> DR (chờ RXNE có giới hạn). */
 void USART1_IRQHandler(void)
 {
     BaseType_t woken = pdFALSE;
@@ -210,6 +217,7 @@ void USART1_IRQHandler(void)
     portYIELD_FROM_ISR(woken);
 }
 
+/* ISR DMA1_Ch5 gom HT/TC và xử lý cờ rx_followup; chồng cả HT+TC hoặc TE sẽ kích cooldown. */
 void DMA1_Channel5_IRQHandler(void)
 {
     BaseType_t woken = pdFALSE;
@@ -233,6 +241,7 @@ size_t w4e2_uart_receive(uint8_t *byte, TickType_t wait)
     return xStreamBufferReceive(rx_stream, byte, 1u, wait);
 }
 
+/* STEP 5: Phát nền DMA1_Ch4 dùng ping-pong 2x128 B + tx_mutex (chỉ telemetry và shell dùng). */
 static void start_tx(void)
 {
     USART1->SR = ~USART_SR_TC;
@@ -309,6 +318,7 @@ bool w4e2_uart_send(const void *data, size_t len, TickType_t wait)
     return queued;
 }
 
+/* STEP 6: Kiểm tra hết bit Stop cuối (USART_SR_TC) & rảnh RX trước khi vào STOP mode. */
 bool w4e2_uart_prepare_stop(void)
 {
     /* Called from the idle task with PRIMASK set. TX DMA TC alone is too early:

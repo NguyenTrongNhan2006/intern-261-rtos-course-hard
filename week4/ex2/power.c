@@ -3,6 +3,9 @@
 #include "gpio.h"
 #include "w4e2_internal.h"
 
+// 2 bẫy thanh ghi phần cứng STM32F103 (STEP 1, 2) được setup
+/* STEP 1: Adaptive Sleep Gating (SLEEP WFI / STOP LPDS) dùng RTC LSI + EXTI17/EXTI10.
+ * PA0 kéo LOW khi vào STOP; FIRST_EDGE_TIMEOUT = 1,2 s bao phủ RTC_DIV = 0x8000 sau cold boot. */
 #define CORE_HZ 72000000u
 #define CYCLES_PER_TICK (CORE_HZ / configTICK_RATE_HZ)
 #define RTC_EXTI (1u << 17u)
@@ -34,6 +37,7 @@ static bool wait_bits(volatile const uint32_t *reg, uint32_t mask,
     return true;
 }
 
+/* RM0008: mọi ghi lên RTC->CRL đều phải chờ RTOFF == 1, nếu không phần cứng sẽ bỏ qua. */
 static bool rtc_wait_write(void)
 {
     return wait_bits(&RTC->CRL, RTC_CRL_RTOFF, RTC_CRL_RTOFF, RTC_TIMEOUT_CYCLES);
@@ -59,6 +63,7 @@ static uint32_t rtc_count(void)
     return (checked_high << 16u) | low;
 }
 
+/* STEP 2: Đo tần số LSI (millihz) qua 2048 chu kỳ RTC đối chiếu DWT 72 MHz; ngoài 29-61 kHz coi như lỗi. */
 static uint32_t measure_lsi(void)
 {
     const uint32_t initial = rtc_count();
@@ -114,6 +119,7 @@ static bool init_lsi(void)
     return lsi_millihz != 0u;
 }
 
+/* STEP 3: Bật PA0 trace, AFIO/PWR/BKP, hiệu chuẩn LSI và cấu hình ngắt đánh thức EXTI17/EXTI10. */
 void w4e2_power_init(void)
 {
     gpio_clock_enable(GPIOA);
@@ -174,6 +180,7 @@ static bool rtc_alarm(uint32_t target)
     return rtc_wait_write();
 }
 
+/* STEP 4: Thoát STOP mặc định chạy HSI 8 MHz; khôi phục HSE -> PLL 72 MHz (ACR giữ nguyên). */
 static void restore_clock(void)
 {
     const uint32_t timeout = 800000u;
@@ -215,6 +222,7 @@ static void restart_systick(uint32_t control, uint32_t cycles)
     SysTick->LOAD = CYCLES_PER_TICK - 1u;
 }
 
+/* STEP 5: Dừng SysTick, đặt RTC Alarm trừ 3 ticks wake overhead, vào STOP LPDS rồi bù tick. */
 static void stop_with_alarm(TickType_t expected)
 {
     const TickType_t idle = expected < MAX_STOP_TICKS ? expected : MAX_STOP_TICKS;
@@ -295,6 +303,8 @@ static void stop_with_alarm(TickType_t expected)
     restart_systick(systick_control, CYCLES_PER_TICK - (uint32_t)(elapsed % CYCLES_PER_TICK));
 }
 
+/* STEP 6: Hook Tickless Idle (PRIMASK khóa): chỉ vào STOP khi TIM3 dừng, I2C1/UART rảnh; và khôi phục SysTick, bù tick, cập nhật diagnostics. 
+ * khi vòng 1 kHz đang chạy chỉ vào SLEEP WFI (< 2 us) để giữ jitter <= 113 us. */
 void w4e2_sleep(uint32_t expected_idle_ticks)
 {
     const uint32_t primask = __get_PRIMASK();

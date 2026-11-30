@@ -11,6 +11,8 @@
 #include <stdatomic.h>
 #include <string.h>
 
+/* STEP 1: Khai báo 5 vai trò theo thứ tự ưu tiên tăng dần khớp W4E2_TASK_PRIORITY = {2,3,5,7,8},
+ * mảng tĩnh SPSC 16x32 B, stack, TCB, EventGroup heartbeat và buffer shell/telemetry (0 heap). */
 enum task_role { IDLE_AUX, SHELL, TELEMETRY, IMU, CONTROL };
 enum {
     IMU_RING_CAPACITY = 16u,
@@ -56,6 +58,8 @@ static StackType_t timer_stack[configTIMER_TASK_STACK_DEPTH];
 static StaticEventGroup_t heartbeat_storage;
 static EventGroupHandle_t heartbeat;
 
+/* STEP 2: Kênh SPSC lock-free imu (500 Hz) -> control (1 kHz): đọc slot mới nhất không làm cạn => SPSC Atomic không khóa giữa imu và control
+ * hàng đợi ở các chu kỳ lẻ; acquire/release giữ thứ tự bộ nhớ như __DMB() của W2.2. */
 static void publish_imu(const w4e2_imu_sample_t *sample)
 {
     const uint32_t head = atomic_load_explicit(&imu_head, memory_order_relaxed);
@@ -66,7 +70,7 @@ static void publish_imu(const w4e2_imu_sample_t *sample)
         atomic_store_explicit(&imu_head, head + 1u, memory_order_release);
     }
 }
-
+// Nếu control bị treo làm vòng đầy (head - tail == 16), publish_imu() tự bỏ qua chứ không ghi đè slot control có thể đang đọc.
 static bool latest_imu(w4e2_imu_sample_t *sample)
 {
     const uint32_t tail = atomic_load_explicit(&imu_tail, memory_order_relaxed);
@@ -92,6 +96,8 @@ static float clamp_control(float value)
     return value;
 }
 
+/* STEP 3: Control task (P8, 1 kHz): kéo PA4 HIGH, dùng safe-hold khi mẫu trễ > 3 ticks, safe-hold > 3 ticks & vòng lặp control_task
+ * ngược lại tính PID 1 trục rồi chốt jitter_max, wcrt_max và overrun qua DWT. */
 static void control_task(void *arg)
 {
     (void)arg;
@@ -127,6 +133,7 @@ static void control_task(void *arg)
             const float error = -sample.accel_g[0];
             integral = clamp_control(integral + 0.001f * error);
             control_output = clamp_control(error + integral - 0.01f * sample.gyro_dps[1]);
+// cơ chế PID: chống bão hòa tích phân (integral windup) ? .
         }
         (void)xEventGroupSetBits(heartbeat, 1u << CONTROL);
         GPIOA->BRR = GPIO_BRR_BR4;
@@ -146,7 +153,10 @@ static void control_task(void *arg)
         }
     }
 }
+// không dùng lại mẫu cũ trước khi ngủ.
 
+/* STEP 4: IMU task (P7, 500 Hz): FSM ASLEEP -> STARTING (100 ms ổn định) -> READY; & Máy trạng thái FSM imu
+ * lỗi I2C1 tự lùi 20 ms về ASLEEP và bỏ mẫu cũ nếu control_epoch vừa đổi do quiesce. Note Nhân: chính nhờ backoff này nên khi không cắm MPU6050 trên Logic Analyzer sẽ thấy I2C thử lại đúng 50 Hz, không spam bus 500 Hz.*/
 static void imu_task(void *arg)
 {
     (void)arg;
@@ -188,6 +198,8 @@ static void imu_task(void *arg)
     }
 }
 
+/* STEP 5: Đóng gói khung nhị phân 80 B ("W4E2" + 18 words + CRC32) phát không block qua DMA TX; => Telemetry task (P3, 10-1000 ms) đọc heartbeat, diagnostics và control jitter/wcrt.
+ * nếu RX đang lỗi/flood thì kẹp chu kỳ tối thiểu 100 ms để nhường băng thông. */
 static uint32_t crc32(const uint8_t *data, size_t len)
 {
     /* Reflected IEEE CRC-32, as in W3.1. */
@@ -260,6 +272,8 @@ static void telemetry_task(void *arg)
     }
 }
 
+/* STEP 6: Shell task (P3): kiểm soát timeout 200 ms, giới hạn 256 B/50 ms và giãn cách >= 50 ms , dựng 3 lớp phòng thủ chống flood 
+ * giữa 2 lệnh liên tiếp; vi phạm gọi w4e2_uart_bad_frame() kích cooldown. */
 static void shell_task(void *arg)
 {
     (void)arg;
@@ -334,6 +348,8 @@ static void shell_task(void *arg)
     }
 }
 
+/* STEP 7: Idle aux task (P2, 100 ms): cơ chế kiểm tra mặt nạ heartbeat (bỏ các task đang quiesced),
+ * đọc TIM2 run-time counter + HWM của 5 task để cập nhật diagnostics. */
 static void idle_aux_task(void *arg)
 {
     (void)arg;
@@ -385,6 +401,8 @@ static void idle_aux_task(void *arg)
     }
 }
 
+/* STEP 8: API công khai (mixed_criticality_system.h), ISR trigger TIM3 (control + imu/2),
+ * bộ format ASCII tĩnh không heap và callback cấp phát bộ nhớ Idle/Timer cho kernel. */
 void mixed_criticality_system_init(void)
 {
     static const struct {

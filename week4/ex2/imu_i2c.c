@@ -3,6 +3,8 @@
 #include "task.h"
 #include "w4e2_internal.h"
 
+/* STEP 1: Tham số MPU6050 (AD0=GND -> 0x68) và trạng thái FSM ngắt I2C1 400 kHz.
+ * Nếu treo bus/mất ACK, soi recovery_count & last_recovery_pulses để khoanh vùng dây PB6/PB7. */
 #define MPU_ADDRESS 0x68u
 #define MPU_PWR_MGMT_1 0x6bu
 #define MPU_SAMPLE_DIV 0x19u
@@ -35,6 +37,7 @@ static void delay_us(uint32_t us)
     }
 }
 
+/* STEP 2: PB6=SCL, PB7=SDA: AF Open-Drain 50 MHz khi chạy I2C, GPIO Open-Drain 2 MHz khi recovery. */
 static void configure_pins(bool alternate)
 {
     GPIOB->BSRR = GPIO_BSRR_BS6 | GPIO_BSRR_BS7;
@@ -47,6 +50,7 @@ static void configure_pins(bool alternate)
                  mode | cnf;
 }
 
+/* Fast-mode 400 kHz ở PCLK1=36 MHz: CCR=30 (DUTY=0 -> 833/1667 ns), TRISE=11 (max 300 ns). */
 static void configure_i2c(void)
 {
     RCC->APB1RSTR |= RCC_APB1RSTR_I2C1RST;
@@ -98,6 +102,7 @@ static bool bus_free(void)
            (GPIOB->IDR & I2C_LINES) == I2C_LINES;
 }
 
+/* Chờ tối đa 100 us tránh kẹt vô hạn nếu SCL bị kéo LOW cứng. */
 static bool wait_scl_high(void)
 {
     const uint32_t start = DWT->CYCCNT;
@@ -110,6 +115,8 @@ static bool wait_scl_high(void)
     return true;
 }
 
+/* STEP 3: Cô lập recovery ở ngữ cảnh task imu (ngắt mở để control P8 preempt ngay):
+ * phát tối đa 9 xung SCL nếu SDA kẹt LOW rồi phát START/STOP GPIO gỡ analog filter F103. */
 static void recover_bus(void)
 {
     /* W2.1 GPIO recovery, called with the bus mutex held and interrupts open. */
@@ -150,6 +157,7 @@ static void recover_bus(void)
     configure_i2c();
 }
 
+/* STEP 4: Tắt nguồn ngắt I2C1 và báo kết quả qua slot notification I/O (index 1). */
 static void complete_from_isr(bool ok)
 {
     I2C1->CR2 &= ~I2C_INTERRUPTS;
@@ -163,6 +171,7 @@ static void complete_from_isr(bool ok)
     }
 }
 
+/* ISR lỗi xóa đúng cờ SR1, phát STOP nếu NACK (AF) rồi đánh thức task xử lý recovery. */
 void I2C1_ER_IRQHandler(void)
 {
     const uint32_t errors = I2C1->SR1 & I2C_ERRORS;
@@ -181,6 +190,8 @@ static void read_byte(void)
     ++transfer.pos;
 }
 
+/* STEP 5: Nhận >= 3 byte theo Method 2 (RM0008): đọc theo BTF, 3 byte cuối khóa ngắt ngắn
+ * giữ thứ tự ACK=0 -> đọc N-2 -> STOP -> đọc N-1 -> bật ITBUFEN đợi RXNE của byte cuối. */
 static void receive_from_isr(uint32_t sr1)
 {
     const uint8_t remaining = transfer.rx_len - transfer.pos;
@@ -203,6 +214,7 @@ static void receive_from_isr(uint32_t sr1)
     }
 }
 
+/* STEP 6: FSM sự kiện I2C1: ghi địa chỉ/thanh ghi rồi Repeated START sang pha đọc burst. */
 void I2C1_EV_IRQHandler(void)
 {
     const uint32_t sr1 = I2C1->SR1;
@@ -252,6 +264,8 @@ void I2C1_EV_IRQHandler(void)
     }
 }
 
+/* STEP 7: Giao dịch blocking dùng mutex + timeout 28 ms; hỏng/kẹt bus tự gọi recover_bus().
+ * Chỉ hỗ trợ rx_len == 0 hoặc rx_len >= 3 (phù hợp burst 14 B từ MPU6050). */
 static bool exchange(const uint8_t *tx, uint8_t tx_len, uint8_t *rx, uint8_t rx_len)
 {
     configASSERT(rx_len == 0u || rx_len >= 3u);
@@ -320,6 +334,7 @@ static int16_t read_be16(const uint8_t *raw)
     return (int16_t)(((uint16_t)raw[0] << 8u) | raw[1]);
 }
 
+/* Chốt tick ngay trước giao dịch và ép nhân float 32-bit (tránh soft-float double). */
 bool w4e2_imu_read(w4e2_imu_sample_t *sample)
 {
     static const uint8_t reg = MPU_ACCEL_XOUT_H;
