@@ -40,8 +40,8 @@ bool w4e3_imu_is_cut(void)
     return disconnected;
 }
 
-/* STEP 2. Đo từ lúc IMU block đến lúc ISR báo xong hoặc kernel đưa task về Ready.
- * Lấy thời gian chờ trừ phần ISR I2C để được thời gian chờ bus thuần. */
+/* STEP 2. Đo khoảng IMU block chờ I2C (qua FreeRTOSConfig trace slot 1) trừ tổng thời gian I2C_EV/ER ISR
+ * chạy trong lúc chờ để ra chờ bus thuần; đuôi ISR sau khi đã unblock nằm sẵn trong active WCRT của imu. */
 uint32_t w4e3_imu_bus_wait_cycles(void)
 {
     return bus_wait_cycles - bus_isr_cycles;
@@ -324,7 +324,8 @@ void I2C1_ER_IRQHandler(void)
     account_isr(start, was_waiting);
 }
 
-/* STEP 7. Task giữ mutex và chờ ISR tối đa 28 ms. Bus lỗi hoặc bị cắt giả lập thì chạy recovery. */
+/* STEP 7. Task giữ mutex và chờ ISR tối đa 28 ms; nếu !bus_free() hoặc disconnected=true (tiêm SENSOR_UNPLUG
+ * giả lập hay rút dây thật) đều rẽ sang recover_bus() ở ngữ cảnh P7 mở ngắt (control P8 không bị block). */
 static bool exchange(const uint8_t *tx, uint8_t tx_len, uint8_t *rx, uint8_t rx_len)
 {
     configASSERT(rx_len == 0u || rx_len >= 3u);

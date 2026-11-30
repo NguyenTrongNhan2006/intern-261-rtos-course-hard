@@ -3,7 +3,8 @@
 #include "gpio.h"
 #include "w4e3_internal.h"
 
-/* STEP 1. Tickless idle chọn WFI hoặc STOP + RTC. Mỗi lượt STOP giới hạn 80 tick để chừa hạn IWDG. */
+/* STEP 1. Tickless idle chọn WFI hoặc STOP + RTC. W4.3 kẹp MAX_STOP_TICKS = 80 ticks (giảm từ 1000 ở W4.2)
+ * vì IWDG chạy trên LSI vẫn đếm trong STOP và có hạn nhanh nhất 148 ms tại LSI 60 kHz. */
 #define CORE_HZ 72000000u
 #define CYCLES_PER_TICK (CORE_HZ / configTICK_RATE_HZ)
 #define RTC_EXTI (1u << 17u)
@@ -301,8 +302,8 @@ static void stop_with_alarm(TickType_t expected)
     restart_systick(systick_control, CYCLES_PER_TICK - (uint32_t)(elapsed % CYCLES_PER_TICK));
 }
 
-/* STEP 6. Khi quiesce, chỉ vào STOP nếu watchdog còn đủ thời gian, TIM3 dừng và I2C/UART rảnh.
- * Các trường hợp còn lại dùng WFI nếu scheduler cho phép ngủ. */
+/* STEP 6. Vào STOP chỉ khi quiesce, TIM3 tắt, I2C/UART rảnh và w4e3_watchdog_allows_stop()
+ * (tuổi kick IWDG <= 60 ms + ngủ tối đa 80 ms = 140 ms < 148 ms); còn lại dùng WFI nông. */
 void w4e3_sleep(uint32_t expected_idle_ticks)
 {
     const uint32_t primask = __get_PRIMASK();

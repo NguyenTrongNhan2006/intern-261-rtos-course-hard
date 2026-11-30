@@ -3,7 +3,8 @@
 
 #include <string.h>
 
-/* STEP 1. Thứ tự đo theo 5 role W4.1. Runtime còn tính load, Idle và timer daemon. */
+/* STEP 1. Thứ tự nội bộ theo W4.1 giảm dần ưu tiên (ctl=0..aux=4, ngược thứ tự gói telemetry W4.2).
+ * Runtime theo dõi đủ 8 slot tĩnh: 5 role + load + Idle + Timer daemon (không dùng malloc). */
 enum { IDLE_COUNTER = W4E3_ROLE_LOAD + 1u, TIMER_COUNTER, RUNTIME_TASKS };
 _Static_assert(RUNTIME_TASKS == 8u, "five roles, load, idle and timer daemon");
 
@@ -24,7 +25,8 @@ const char *w4e3_role_name(uint32_t role)
     return role_names[role < W4E3_ROLE_UNKNOWN ? role : W4E3_ROLE_UNKNOWN];
 }
 
-/* STEP 2. Ghi chuỗi và số nguyên vào buffer có giới hạn. */
+/* STEP 2. Formatter chuỗi/số nguyên tĩnh thay snprintf (tránh kéo newlib & giảm WCRT shell < 210 us).
+ * Nếu chuỗi phản hồi bị cắt rỗng trên console, kiểm tra cờ tràn writer->full ở shell_exec(). */
 void w4e3_append_text(reply_writer_t *writer, const char *text)
 {
     const size_t count = strlen(text);
@@ -55,7 +57,8 @@ void w4e3_verification_init(const TaskHandle_t *roles, TaskHandle_t load)
     handles[W4E3_ROLE_LOAD] = load;
 }
 
-/* STEP 3. Giữ giá trị cycle lớn nhất từ lúc boot. IMU có thêm max E2E. */
+/* STEP 3. Giữ đỉnh max_cycles[] tích lũy từ lúc boot (không reset theo cửa sổ 100 ms); riêng IMU tách
+ * Active WCRT (trừ chờ bus I2C) và max E2E. Chú ý: chạy lệnh nặng như wcrt/runtime có thể đẩy đỉnh ctl/sh mới. */
 void w4e3_measure(uint32_t role, uint32_t cycles)
 {
     if (cycles > max_cycles[role]) {
@@ -78,8 +81,8 @@ static uint32_t percent(uint32_t ticks, uint32_t total)
     return ticks >= total ? 100u : (uint32_t)((uint64_t)ticks * 100u / total);
 }
 
-/* STEP 4. Mỗi cửa sổ 100 ms lấy delta TIM2 để tính CPU, rồi đọc stack HWM ngoài vùng khóa.
- * CPU tổng lấy 100% trừ phần của Idle task. */
+/* STEP 4. Cửa sổ 100 ms: khóa IRQ ngắn đọc đồng bộ TIM2 + counter tích lũy 8 task, sau đó thoát
+ * critical section mới quét uxTaskGetStackHighWaterMark (tránh giữ IRQ lâu gây tăng jitter control). */
 uint32_t w4e3_verification_collect(void)
 {
     uint32_t counters[RUNTIME_TASKS];
@@ -121,7 +124,8 @@ uint32_t w4e3_runtime_percent(uint32_t role)
                role == W4E1_NUM_ROLES + 1u ? TIMER_COUNTER : role];
 }
 
-/* STEP 5. Lấy cận RTA theo role W4.1 và đổi max cycle sang us. wcrt lo chọn cận LO. */
+/* STEP 5. Đổi max_cycles sang us (làm tròn lên +71/72) so với bảng RTA W4.1 (HI trong W4E1_RTA_TABLE,
+ * LO theo lo_us = {70,235,415,835,1155}); kiểm tra khớp thứ tự role 0..4 nếu số liệu bị lệch cột. */
 void fault_injection_get_verification_sample(uint32_t role, w4e3_verification_sample_t *out)
 {
     if (out == NULL) {
@@ -177,8 +181,8 @@ void w4e3_format_wcrt(reply_writer_t *writer, bool lo)
     w4e3_append_text(writer, "\n");
 }
 
-/* STEP 6. Formatter runtime dùng mảng tĩnh và thống kê tích lũy từ uxTaskGetSystemState().
- * Shell canh pha TIM3 trước khi chụp snapshot. */
+/* STEP 6. Tự cài vTaskGetRunTimeStatistics() bằng mảng tĩnh s_status_array[8] & uxTaskGetSystemState()
+ * để vTaskGetRunTimeStats() chạy được với heap=0. Luôn canh sau nhịp TIM3 để vTaskSuspendAll không đụng control. */
 void vTaskGetRunTimeStatistics(char *pcWriteBuffer, size_t uxBufferLength)
 {
     if (pcWriteBuffer == NULL || uxBufferLength == 0u) {

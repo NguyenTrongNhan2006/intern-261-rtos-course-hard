@@ -7,7 +7,8 @@
 #include "task.h"
 #include "../../ex1/include/mixed_criticality_design.h"
 
-/* STEP 1. Slot 1 dành cho I/O, slot 2 dành cho đồng bộ runtime. Slot 0 dùng cho StreamBuffer hoặc nhịp task. */
+/* STEP 1. Phân chia 3 slot notification (tránh ghi đè chéo): slot 0 cho StreamBuffer/nhịp task,
+ * slot 1 cho I2C1/DMA TX (tránh đè nhịp IMU 500 Hz), slot 2 cho đồng bộ cửa sổ uxTaskGetSystemState (stats_waiter). */
 enum {
     W4E3_IO_NOTIFY_INDEX = 1u,
     W4E3_STATS_NOTIFY_INDEX = 2u,

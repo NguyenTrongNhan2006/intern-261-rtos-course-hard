@@ -10,7 +10,8 @@ void w4e3_imu_wait_finished(void);
 extern void *volatile w4e3_imu_waiter;
 extern void *volatile w4e3_running_task;
 
-/* STEP 1. Trace lưu task đang chạy cho post-mortem và đánh dấu lúc IMU Blocked/Ready. */
+/* STEP 1. Trace lưu TCB đang chạy (w4e3_running_task cho post-mortem/stack hook) và kẹp mốc IMU Blocked/Ready
+ * ở notification slot 1 để verification tách thời gian chờ bus I2C1 ra khỏi Active WCRT. */
 #define traceTASK_SWITCHED_IN() (w4e3_running_task = (void *)pxCurrentTCB)
 #define traceTASK_NOTIFY_TAKE_BLOCK(index) \
     do { if ((index) == 1u) { w4e3_imu_wait_started(); } } while (0)
@@ -30,7 +31,8 @@ extern void *volatile w4e3_running_task;
 #define configUSE_TASK_NOTIFICATIONS                 1
 #define configTASK_NOTIFICATION_ARRAY_ENTRIES        3u
 #define configUSE_STREAM_BUFFERS                     1
-/* STEP 3. Cấp phát tĩnh, kiểm tra stack mức 2 và thống kê runtime bằng TIM2 100 kHz. */
+/* STEP 3. Cấp phát tĩnh 100%, bắt tràn stack mức 2 và đếm runtime bằng TIM2 100 kHz.
+ * Cần tắt configUSE_STATS_FORMATTING_FUNCTIONS (0) vì bản gốc kernel gọi pvPortMalloc/snprintf sẽ NULL khi heap=0. */
 #define configSUPPORT_STATIC_ALLOCATION              1
 #define configSUPPORT_DYNAMIC_ALLOCATION             0
 #define configKERNEL_PROVIDED_STATIC_MEMORY          0

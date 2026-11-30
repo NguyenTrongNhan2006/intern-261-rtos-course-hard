@@ -10,7 +10,8 @@
 #include <stdatomic.h>
 #include <string.h>
 
-/* STEP 1. Role nội bộ theo W4.1 từ P8 xuống P2. Telemetry vẫn đóng gói theo thứ tự W4.2. */
+/* STEP 1. Role nội bộ đánh số giảm dần ưu tiên (W4.1: CTL=0..AUX=4, P8..P2), còn mảng HWM trong telemetry/stats
+ * lại đóng gói ngược chiều (aux/sh/tel/imu/ctl) khớp W4.2 — cần chú ý phép đổi index (W4E1_NUM_ROLES - 1 - role). */
 enum task_role {
     CONTROL = W4E1_ROLE_CONTROL, IMU = W4E1_ROLE_IMU, TELEMETRY = W4E1_ROLE_TELEMETRY,
     SHELL = W4E1_ROLE_SHELL, IDLE_AUX = W4E1_ROLE_IDLE_AUX
@@ -76,7 +77,8 @@ static EventGroupHandle_t heartbeat;
 /* Require a role for a complete watchdog window after it is resumed. */
 static EventBits_t heartbeat_window_mask = HEARTBEAT_MASK;
 
-/* STEP 2. IMU ghi slot trước khi publish head. Control đọc mẫu mới nhất rồi cập nhật tail. */
+/* STEP 2. Hàng đợi SPSC lock-free (acquire/release thay __DMB()): IMU ghi slot trước rồi tăng head,
+ * control đọc mẫu mới nhất (head - 1) rồi kéo tail lên head để bỏ qua mẫu cũ với blocking = 0. */
 static void publish_imu(const w4e2_imu_sample_t *sample)
 {
     const uint32_t head = atomic_load_explicit(&imu_head, memory_order_relaxed);
@@ -113,8 +115,8 @@ static float clamp_control(float value)
     return value;
 }
 
-/* STEP 3. Control chạy theo nhịp TIM3. Mẫu IMU quá hạn thì safe-hold. Báo SENSOR_UNPLUG khi phát hiện suy giảm.
- * Jitter tính từ release đến lúc chạy. WCRT tính đến lúc xử lý xong. */
+/* STEP 3. Control (P8, 1 kHz) kẹp chân trace PA4 đo jitter (start - release) & WCRT (end - release >= 1 ms -> miss).
+ * Mẫu IMU quá 3 ticks thì safe-hold (output=0), gọi w4e3_fault_observe(SENSOR_UNPLUG) đúng 1 lần tránh spam EventGroup. */
 static void control_task(void *arg)
 {
     (void)arg;
@@ -187,8 +189,8 @@ static void control_task(void *arg)
     }
 }
 
-/* STEP 4. IMU chạy mỗi hai nhịp control. Đợi 100 ms sau wake, retry sau lỗi 20 ms.
- * Active WCRT loại thời gian chờ bus thuần. E2E đối chiếu TIM2 khi WFI làm DWT ngừng đếm. */
+/* STEP 4. IMU (P7, 500 Hz) FSM ASLEEP->STARTING (100 ms)->READY, lỗi lùi 20 ms (cut!=was_cut đánh thức ngay).
+ * Active WCRT trừ bus_wait thuần; E2E lấy TIM2 nếu chênh > 10 us (do DWT ngừng đếm lúc CPU ngủ WFI). */
 static void imu_task(void *arg)
 {
     (void)arg;
@@ -273,7 +275,8 @@ static uint32_t crc32(const uint8_t *data, size_t len)
     return ~crc;
 }
 
-/* STEP 5. Chụp status và phát khung 80 B có CRC qua DMA. UART flood giới hạn nhịp còn tối đa 10 Hz. */
+/* STEP 5. Telemetry (P5) đóng gói 20 words ("W4E2" + chẩn đoán + 5 HWM + CRC32) phát non-blocking qua DMA TX.
+ * Khi uart_fault_active() (throttled), tự hạ nhịp xuống tối đa 10 Hz (>= 100 ms) tới lúc gọi fault clear. */
 static void send_telemetry(TickType_t now)
 {
     /* 20 little-endian words, magic W4E2, followed by CRC32 over words 0-18. */
@@ -331,8 +334,8 @@ static void telemetry_task(void *arg)
     }
 }
 
-/* STEP 6. Parser dùng chung cho shell LO và idle_aux ở HI. Giới hạn 256 B/50 ms, timeout 200 ms.
- * Đo WCRT lệnh sau khi bỏ phần chờ canh pha của runtime. */
+/* STEP 6. Parser chung (shell LO / idle_aux HI): khóa > 256 B/50 ms, dồn lệnh < 50 ms hoặc timeout 200 ms -> flood cooldown.
+ * Trừ stats_wait_cycles khi tính WCRT lệnh runtime; observe_after_ack bơm heartbeat sau ACK tới khi fault xong/hết 500 ms. */
 static bool service_shell(TickType_t max_wait)
 {
     const TickType_t timeout = pdMS_TO_TICKS(W4E2_SHELL_CMD_TIMEOUT_MS);
@@ -443,7 +446,8 @@ static void shell_task(void *arg)
     }
 }
 
-/* STEP 7. Tải P6 chạy theo burst để idle_aux còn giám sát được. Tải P9 treo để thử đường IWDG. */
+/* STEP 7. Tải giả load_task: nhánh LO (P6) cố tình chạy burst 8 ms + delay 2 ticks để idle_aux (P2)
+ * vẫn đọc được CPU > 76% mà vào HI-Mode; chỉ nhánh high (P9 > control) mới vào check_hang chặn CPU ép IWDG reset. */
 static void load_task(void *arg)
 {
     (void)arg;
@@ -473,8 +477,8 @@ void w4e3_wake_aux(void)
     (void)xTaskAbortDelay(tasks[IDLE_AUX]);
 }
 
-/* STEP 8. Vào HI thì dừng telemetry/load và thu hẹp mặt nạ heartbeat.
- * Shell tự park ở điểm an toàn. idle_aux giữ quyền console đến khi bàn giao về LO. */
+/* STEP 8. Vào HI-Mode: thu hẹp heartbeat_window_mask &= HI_HEARTBEAT trước khi suspend telemetry/load để tránh
+ * reset watchdog giả; shell tự vTaskSuspend(NULL) ngoài StreamBuffer/tx_mutex để bàn giao console cho idle_aux. */
 void w4e3_set_hi_mode(void)
 {
     vTaskSuspendAll();
@@ -513,8 +517,8 @@ static void finish_shell_handoff(void)
     (void)xTaskResumeAll();
 }
 
-/* STEP 9. Mỗi 100 ms kiểm tra heartbeat, CPU, jitter và HWM. Quá ngưỡng CPU/jitter thì vào HI.
- * Trong HI, xử lý console mỗi 5 ms để vẫn nhận được fault clear. */
+/* STEP 9. Giám sát mỗi 100 ms: đối chiếu heartbeat -> w4e3_watchdog_check(missing) -> đo CPU/HWM.
+ * Nếu missing==0 mà CPU > 76% hoặc jitter > 100 us thì vào HI; khi HI ngủ 5 ms/nhịp để kịp nhận fault clear. */
 static void idle_aux_task(void *arg)
 {
     (void)arg;
@@ -581,7 +585,8 @@ static void idle_aux_task(void *arg)
     }
 }
 
-/* STEP 10. Tạo driver, EventGroup và task tĩnh. Kiểm tra priority khớp bảng RTA. */
+/* STEP 10. Khởi tạo I2C/UART/heartbeat và 5 task tĩnh kiểm tra configASSERT khớp W4E1_RTA_TABLE[role].priority,
+ * kèm 1 load_task tĩnh (128 w, mặc định P6) rồi đăng ký handle sang verification.c (100% không dùng heap). */
 void mixed_criticality_system_init(void)
 {
     static const struct {
@@ -618,8 +623,8 @@ void mixed_criticality_system_init(void)
     w4e3_verification_init(tasks, load_task_handle);
 }
 
-/* STEP 11. TIM3 cộng nhịp bị bỏ qua và job trước còn pending, rồi thông báo control/IMU.
- * Chuyển exception frame cho đường chẩn đoán watchdog. */
+/* STEP 11. ISR TIM3 (1 kHz): cộng dồn skipped + control_pending cũ vào control_misses, đánh thức control & IMU (/2),
+ * nhả stats_waiter (slot 2) để lệnh runtime chạy ngay sau control, rồi gọi w4e3_fault_timer() chụp frame khi lỗi. */
 void w4e3_control_release_from_isr(uint32_t release, uint32_t release_runtime,
                                    uint32_t skipped, const uint32_t *frame, uint32_t exc_return)
 {
@@ -771,7 +776,8 @@ static bool parse_period(const char *text, uint32_t *period)
     return value >= TELEMETRY_MIN_MS && value <= TELEMETRY_MAX_MS;
 }
 
-/* STEP 12. Quiesce dừng TIM3, bỏ mẫu IMU cũ theo epoch và cập nhật heartbeat. */
+/* STEP 12. Quiesce on: dừng TIM3, thu hẹp heartbeat còn PAUSED_HEARTBEAT (SHELL|IDLE_AUX) để không nổ IWDG lúc
+ * STOP/nghỉ, tăng control_epoch + đẩy imu_tail=imu_head xả mẫu cũ; quiesce off reset imu_divider=0 rồi bật TIM3. */
 static void set_quiesce(bool pause)
 {
     taskENTER_CRITICAL();
@@ -835,7 +841,8 @@ static bool fault_command(const char *command, reply_writer_t *writer)
     return false;
 }
 
-/* STEP 13. Điều phối status/stats, đo WCRT/runtime và lệnh fault qua reply buffer chung. */
+/* STEP 13. Điều phối parser shell (wcrt/lo, runtime, postmortem, fault <loại|task_hang role>, status, stats, quiesce)
+ * qua reply[128] tĩnh. Lưu ý: "fault task_hang" mặc định treo tel (P5); trả ERR nếu writer.full tràn buffer. */
 bool mixed_criticality_system_shell_exec(const char *cmd_line, char *reply, uint32_t len)
 {
     if (reply == NULL || len == 0u) {

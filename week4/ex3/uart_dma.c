@@ -112,8 +112,8 @@ static size_t rx_position(void)
     return (RX_BYTES - DMA1_Channel5->CNDTR) & (RX_BYTES - 1u);
 }
 
-/* STEP 3. Khi flood/lỗi frame, tắt RX 50 ms và ghi số miss tại thời điểm phát hiện.
- * RX mở lại sau cooldown. giới hạn telemetry giữ tới fault clear. */
+/* STEP 3. Phân biệt cooling (tắt RX/DMA1_Ch5 trong 50 ms) vs throttled (giữ telemetry <= 10 Hz tới fault clear).
+ * Chốt ngay misses_at_cooldown tại thời điểm flood để fault_injection.c so đúng deadline miss ở lúc phát hiện. */
 static void begin_cooldown(TickType_t now)
 {
     disable_rx();
@@ -329,7 +329,8 @@ bool w4e3_uart_send(const void *data, size_t len, TickType_t wait)
     return queued;
 }
 
-/* STEP 7. Chờ USART TC, bảo đảm RX rảnh rồi tắt RX để vào STOP. Wake theo PA10 thì mở RX lại. */
+/* STEP 7. Chờ USART_SR_TC (kể cả bit Stop cuối) & RX rảnh mới tắt RX để vào STOP.
+ * Wake từ cạnh xuống PA10 giữ cửa sổ listening 100 ms cấm ngủ lại để kịp nhận lệnh shell tiếp theo. */
 bool w4e3_uart_prepare_stop(void)
 {
     /* Called from the idle task with PRIMASK set. TX DMA TC alone is too early:
